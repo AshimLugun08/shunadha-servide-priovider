@@ -1,0 +1,83 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sindhiga_service_provider/app.dart';
+import 'package:sindhiga_service_provider/core/network/api_exception.dart';
+import 'package:sindhiga_service_provider/models/partner.dart';
+import 'package:sindhiga_service_provider/services/mock_data.dart';
+import 'package:sindhiga_service_provider/services/partner_repository.dart';
+
+class _FakeRepo implements PartnerRepository {
+  _FakeRepo({this.failSync = false});
+  final bool failSync;
+
+  @override
+  Future<Partner> fetchProfile() async => MockData.demoPartner;
+
+  @override
+  Future<void> setAvailability({required bool online}) async {
+    if (failSync) throw const ApiException('Sync failed');
+  }
+}
+
+void main() {
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('shell renders dummy data across all 5 tabs', (tester) async {
+    await tester.pumpWidget(ProPartnerApp(partnerRepository: _FakeRepo()));
+    await tester.pumpAndSettle();
+
+    // Top bar & Home Dashboard dummy data
+    expect(find.text('Hello, Rahul 👋'), findsOneWidget);
+    expect(find.text('Morabadi, Ranchi'), findsOneWidget);
+    expect(find.text('Performance Overview'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(find.text('Current Ongoing Job'), findsOneWidget);
+
+    // Tab 2: Leads
+    await tester.tap(find.byIcon(Icons.bolt_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('15 Credits Remaining'), findsOneWidget);
+
+    // Tab 3: Services
+    await tester.tap(find.byIcon(Icons.auto_awesome_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Foam-Jet Split AC Deep Service'), findsOneWidget);
+
+    // Tab 4: Schedule
+    await tester.tap(find.byIcon(Icons.calendar_month_outlined));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bookings'), findsWidgets);
+
+    // Tab 5: Wallet
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Available Wallet Balance'), findsOneWidget);
+  });
+
+  testWidgets('online toggle updates optimistically', (tester) async {
+    await tester.pumpWidget(ProPartnerApp(partnerRepository: _FakeRepo()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Online'), findsOneWidget);
+    await tester.tap(find.text('Online'));
+    await tester.pumpAndSettle();
+    expect(find.text('Offline'), findsOneWidget);
+  });
+
+  testWidgets('online toggle rolls back on sync failure', (tester) async {
+    await tester.pumpWidget(ProPartnerApp(partnerRepository: _FakeRepo(failSync: true)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Online'));
+    await tester.pumpAndSettle();
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Sync failed'), findsOneWidget);
+  });
+}
